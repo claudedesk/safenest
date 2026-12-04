@@ -73,6 +73,13 @@
   .stat-off { background:linear-gradient(140deg,#f43f5e,#e11d48 60%,#be123c); }
   .stat-time { background:linear-gradient(140deg,#6366f1,#8b5cf6 60%,#a855f7); }
   .stat-alert { background:linear-gradient(140deg,#f59e0b,#f97316 60%,#ef4444); }
+  .stat-parent { background:linear-gradient(140deg,#0891b2,#2563eb 60%,#4f46e5); }
+  .stat-parent-off { background:linear-gradient(140deg,#64748b,#475569); }
+  .pinpad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px; }
+  .pinpad button { font-size:22px; padding:14px 0; border-radius:14px; }
+  .pindots { display:flex; gap:12px; justify-content:center; margin:16px 0 4px; }
+  .pindots span { width:16px; height:16px; border-radius:50%; border:2px solid var(--accent); }
+  .pindots span.on { background:var(--accent); }
   .stat-calm { background:linear-gradient(140deg,#0ea5e9,#06b6d4); }
   .stat .icon { position:absolute; right:14px; bottom:6px; font-size:54px; opacity:.18; }
   .switch { position:relative; display:inline-block; width:60px; height:34px; flex:none; }
@@ -93,6 +100,7 @@
 <header>
   <h1><span class="logo">🛡️</span>SafeNest</h1>
   <span class="who" id="who"></span>
+  <button id="lockbtn" class="hidden" title="Lock the dashboard">🔒 Lock</button>
   <button id="signout" class="hidden">Sign out</button>
 </header>
 <main id="app"></main>
@@ -221,6 +229,7 @@ async function loadChildren() {
 }
 
 async function showHome() {
+  if (locked) return;
   try { await loadChildren(); } catch (e) { return render(msg("Could not load your family: " + e.message, true)); }
   if (!children.length) return showAddChild(true);
   await showChild();
@@ -286,6 +295,8 @@ function describe(ev, devices) {
     case "tamper_dns_changed": return `Someone changed the network settings (SafeNest restored them) — ${dev}`;
     case "tamper_browser_policy": return `Browser safety settings were removed (restored) — ${dev}`;
     case "wrong_pin": return `Wrong parent PIN entered — ${dev}`;
+    case "parent_mode_on": return `Parent mode on for ${d.minutes} min (all filters off) — ${dev}`;
+    case "parent_mode_off": return `Parent mode ended — ${dev}`;
     case "uninstalled": return `SafeNest was removed from ${dev}`;
     case "time_limit_reached": return `Daily screen time used up (${d.minutes ?? "?"} min) — ${dev}`;
     case "session_locked": return `Laptop locked (${d.reason === "Bedtime" ? "bedtime" : "time limit"}) — ${dev}`;
@@ -296,6 +307,7 @@ function describe(ev, devices) {
 
 async function showChild() {
   clearInterval(refreshTimer);
+  if (locked) return;
   const child = children.find(c => c.id === current);
   const todayStart = dayStart(new Date());
   const range = rangeBounds(histRange);
@@ -367,7 +379,9 @@ async function showChild() {
   const allowUntil = r.allow_until && new Date(r.allow_until) > new Date() ? new Date(r.allow_until) : null;
   const timeUp = effLimit != null && maxMinutes >= effLimit;
   const clock = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const net = allowUntil ? { on: true, kind: "extra", why: `Extra time until ${clock(allowUntil)}` }
+  const parentUntil = r.parent_mode_until && new Date(r.parent_mode_until) > new Date() ? new Date(r.parent_mode_until) : null;
+  const net = parentUntil ? { on: true, kind: "parent", why: `Parent mode: all filters off until ${clock(parentUntil)}` }
+    : allowUntil ? { on: true, kind: "extra", why: `Extra time until ${clock(allowUntil)}` }
     : paused ? { on: false, kind: "paused", why: new Date(r.paused_until).getFullYear() >= 2099 ? "Turned off by you, until you turn it back on"
                         : "Paused until " + new Date(r.paused_until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) }
     : bedNow ? { on: false, kind: "bedtime", why: `Bedtime until ${hm(r.bedtime_end)}` }
@@ -387,7 +401,7 @@ async function showChild() {
       <div class="muted">${esc(net.why)}</div>
       ${!net.on ? '<p class="row" style="margin-top:10px"><button class="primary" id="allow30">+30 min internet</button></p>' : ""}
       ${net.kind === "extra" ? '<p class="row" style="margin-top:10px"><button id="allow30">+30 more min</button><button id="endExtra">End extra time now</button></p>' : ""}
-      ${net.on && net.kind !== "extra" ? '<div class="muted" style="margin-top:10px">Pause for a while:</div><p class="row" style="margin-top:6px"><button data-pause="15">15 min</button><button data-pause="60">1 hour</button><button data-pause="tomorrow">Until 7 am</button></p>' : ""}
+      ${net.on && net.kind === "on" ? '<div class="muted" style="margin-top:10px">Pause for a while:</div><p class="row" style="margin-top:6px"><button data-pause="15">15 min</button><button data-pause="60">1 hour</button><button data-pause="tomorrow">Until 7 am</button></p>' : ""}
       <div class="muted" style="margin-top:6px;font-size:12px">Her devices follow within 5 minutes (tap Sync now in SafeNest for instant).</div>
     </div>
     <div class="card stat stat-time"><span class="icon">⏱️</span><div class="muted">Screen time today (busiest device)</div>
@@ -395,6 +409,13 @@ async function showChild() {
       <div class="muted">${r.daily_limit_minutes != null ? `Daily limit ${r.daily_limit_minutes} min${bonusToday ? ` + ${bonusToday} extra today` : ""}` : "No daily limit"}</div>
       ${r.daily_limit_minutes != null ? `<p class="row" style="margin-top:10px"><button ${timeUp ? 'class="primary"' : ""} id="bonus30">+30 min today</button></p>
       <div class="muted" style="font-size:12px">Extra minutes count for today only.</div>` : ""}</div>
+    <div class="card stat ${parentUntil ? "stat-parent" : "stat-parent-off"}" id="parentcard"><span class="icon">👤</span><div class="muted">Parent mode</div>
+      <div class="big">${parentUntil ? "On" : "Off"}</div>
+      <div class="muted">${parentUntil ? `All her rules are off until ${clock(parentUntil)}. They come back on by themselves.` : "Using her phone yourself? Switch every rule off for a while, with one tap."}</div>
+      ${parentUntil ? '<p class="row" style="margin-top:10px"><button class="primary" id="parentEnd">End now</button><button data-parent="60">+1 hour</button></p>'
+        : '<p class="row" style="margin-top:10px"><button data-parent="30">30 min</button><button data-parent="60">1 hour</button><button data-parent="180">3 hours</button></p>'}
+      <div class="muted" style="font-size:12px">Her phone also has this under Parent options (PIN).</div>
+    </div>
     <div class="card stat ${alertsToday ? "stat-alert" : "stat-calm"}"><span class="icon">🔔</span><div class="muted">Alerts today</div>
       <div class="big">${alertsToday}</div>
       <div class="muted">${Object.keys(blockedToday).length} sites blocked today</div></div>
@@ -485,6 +506,15 @@ async function showChild() {
     await sb.from("rules").update({ paused_until: until.toISOString(), allow_until: null }).eq("child_id", current);
     showChild();
   });
+  app.querySelectorAll("[data-parent]").forEach(b => b.onclick = async () => {
+    const mins = parseInt(b.dataset.parent);
+    const from = parentUntil || new Date();
+    const until = new Date(Math.min(from.getTime() + mins * 60000, Date.now() + 240 * 60000));
+    const { error } = await sb.from("rules").update({ parent_mode_until: until.toISOString() }).eq("child_id", current);
+    if (error) alert("Could not save: " + error.message);
+    showChild();
+  });
+  if ($("#parentEnd")) $("#parentEnd").onclick = async () => { await sb.from("rules").update({ parent_mode_until: null }).eq("child_id", current); showChild(); };
   if ($("#allow30")) $("#allow30").onclick = async () => {
     const from = allowUntil && allowUntil > new Date() ? allowUntil : new Date();
     const { error } = await sb.from("rules").update({ allow_until: new Date(from.getTime() + 30 * 60000).toISOString() }).eq("child_id", current);
@@ -500,7 +530,7 @@ async function showChild() {
   $("#netToggle").onchange = async e => {
     const turnOn = e.target.checked;
     const save = async upd => { const { error } = await sb.from("rules").update(upd).eq("child_id", current); if (error) alert("Could not save: " + error.message); showChild(); };
-    if (!turnOn) return save({ paused_until: FOREVER, allow_until: null });
+    if (!turnOn) return save({ paused_until: FOREVER, allow_until: null, parent_mode_until: null });
     if (net.kind === "paused") {
       // Clearing the pause; bedtime or the time limit may still keep it off.
       if (bedNow && confirm(`It's also bedtime (${hm(r.bedtime_start)}–${hm(r.bedtime_end)}). Turn bedtime off too, so the internet comes back now?\n\nRemember to switch bedtime back on under Rules.`))
@@ -564,6 +594,93 @@ async function makePairCode() {
   };
 }
 
+/* ---------------- Dashboard PIN lock ----------------
+   The PIN is stored (salted and hashed) only in this browser. It is asked for whenever the
+   dashboard is opened in a new browser session, and after 15 minutes without use. */
+const PIN_IDLE_MS = 15 * 60 * 1000;
+let locked = true, pinFails = 0;
+const pinKey = () => "safenest.pin." + user.id;
+async function sha(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function savedPin() { try { return JSON.parse(localStorage.getItem(pinKey()) || "null"); } catch { return null; } }
+function isUnlocked() {
+  try { const t = parseInt(sessionStorage.getItem("safenest.unlockedAt") || "0"); return t && Date.now() - t < PIN_IDLE_MS; } catch { return false; }
+}
+function touch() { if (!locked) try { sessionStorage.setItem("safenest.unlockedAt", String(Date.now())); } catch {} }
+["click", "keydown", "touchstart", "scroll"].forEach(ev => addEventListener(ev, touch, { passive: true }));
+setInterval(() => { if (user && !locked && !isUnlocked()) lockNow(); }, 30000);
+
+function lockNow() {
+  locked = true; clearInterval(refreshTimer);
+  try { sessionStorage.removeItem("safenest.unlockedAt"); } catch {}
+  $("#lockbtn").classList.add("hidden");
+  showPinPad("unlock");
+}
+function unlock() {
+  locked = false; pinFails = 0; touch();
+  $("#lockbtn").classList.remove("hidden");
+  showHome();
+}
+
+/* mode: "unlock" | "create" | "confirm" */
+function showPinPad(mode, first) {
+  let entry = "", done = false;
+  const open = () => { if (!done) { done = true; unlock(); } };
+  const title = mode === "unlock" ? "Enter your dashboard PIN" : mode === "create" ? "Create a dashboard PIN" : "Type the PIN again";
+  const help = mode === "unlock" ? "The dashboard is locked." : "4 to 6 digits. You'll enter it whenever you open the dashboard, so nobody else can see or change her rules.";
+  render(`<div class="center card band band-dev" style="text-align:center">
+    <h2>🔒 ${title}</h2><p class="muted">${help}</p>
+    <div class="pindots" id="dots"></div><div id="pinmsg" class="muted" style="min-height:20px"></div>
+    <div class="pinpad">${[1,2,3,4,5,6,7,8,9].map(n => `<button data-k="${n}">${n}</button>`).join("")}
+      <button data-k="back">⌫</button><button data-k="0">0</button><button data-k="ok" class="primary">OK</button></div>
+    ${mode === "unlock" ? '<p style="margin-top:16px"><a href="#" id="forgot">Forgot PIN? Sign in with your password</a></p>' : ""}
+  </div>`);
+  const dots = () => { $("#dots").innerHTML = Array.from({ length: Math.max(4, entry.length) }, (_, i) => `<span class="${i < entry.length ? "on" : ""}"></span>`).join(""); };
+  dots();
+  const say = (t, err) => { $("#pinmsg").textContent = t; $("#pinmsg").style.color = err ? "var(--bad)" : ""; };
+  const submit = async () => {
+    if (entry.length < 4) return say("Use at least 4 digits.", true);
+    if (mode === "create") return showPinPad("confirm", entry);
+    if (mode === "confirm") {
+      if (entry !== first) { say("The PINs did not match. Start again.", true); setTimeout(() => showPinPad("create"), 900); return; }
+      const salt = crypto.getRandomValues(new Uint32Array(4)).join("-");
+      localStorage.setItem(pinKey(), JSON.stringify({ salt, hash: await sha(salt + ":" + entry) }));
+      return open();
+    }
+    const p = savedPin();
+    if (p && await sha(p.salt + ":" + entry) === p.hash) return open();
+    pinFails++; entry = ""; dots();
+    if (pinFails >= 5) { say("Too many wrong tries. Signing out…", true); localStorage.removeItem(pinKey()); setTimeout(() => sb.auth.signOut(), 900); return; }
+    say(`Wrong PIN. ${5 - pinFails} ${5 - pinFails === 1 ? "try" : "tries"} left.`, true);
+  };
+  const press = k => {
+    if (k === "back") entry = entry.slice(0, -1);
+    else if (k === "ok") return submit();
+    else if (entry.length < 6) entry += k;
+    dots(); say("");
+    if (mode === "unlock" && entry.length >= 4 && savedPin()) {
+      // Unlock as soon as the right PIN is typed.
+      sha(savedPin().salt + ":" + entry).then(h => { if (h === savedPin()?.hash) open(); });
+    }
+  };
+  app.querySelectorAll(".pinpad button").forEach(b => b.onclick = () => press(b.dataset.k));
+  const onKey = e => {
+    if (!document.body.contains($("#dots"))) return removeEventListener("keydown", onKey);
+    if (/^[0-9]$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("back"); else if (e.key === "Enter") press("ok");
+  };
+  addEventListener("keydown", onKey);
+  if ($("#forgot")) $("#forgot").onclick = async e => { e.preventDefault(); localStorage.removeItem(pinKey()); await sb.auth.signOut(); };
+}
+
+/* After sign-in or page load: ask for the PIN (or to create one) before showing anything. */
+function gate() {
+  if (!savedPin()) { locked = true; return showPinPad("create"); }
+  if (isUnlocked()) return unlock();
+  lockNow();
+}
+
 /* ---------------- Start ---------------- */
 async function start() {
   const s = settings();
@@ -574,13 +691,14 @@ async function start() {
     const was = user?.id;
     user = session?.user ?? null;
     if (user && user.id !== was) {
-      $("#who").textContent = user.email; $("#signout").classList.remove("hidden"); showHome();
-    } else if (!user) showSignIn();
+      $("#who").textContent = user.email; $("#signout").classList.remove("hidden"); gate();
+    } else if (!user) { locked = true; $("#lockbtn").classList.add("hidden"); try { sessionStorage.removeItem("safenest.unlockedAt"); } catch {} showSignIn(); }
   });
   const { data } = await sb.auth.getSession();
   if (!data.session) showSignIn();
 }
 $("#signout").onclick = async () => { clearInterval(refreshTimer); await sb.auth.signOut(); };
+$("#lockbtn").onclick = () => lockNow();
 start();
 </script>
 </body>
