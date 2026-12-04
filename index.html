@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeNest — Parent dashboard</title>
+<meta name="theme-color" content="#2563eb">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --ink:#111827; --quiet:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --card:#fff; --accent:#2563eb; --good:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:2; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header .who { color:var(--quiet); font-size:13px; }
+  main { max-width:980px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { font-size:16px; margin:0 0 12px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
+  label { display:block; font-size:13px; color:var(--quiet); margin:10px 0 4px; }
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], select, textarea {
+    width:100%; padding:9px 10px; border:1px solid #d1d5db; border-radius:8px; font:inherit; background:#fff; }
+  textarea { min-height:84px; font-family: ui-monospace, Consolas, monospace; font-size:13px; }
+  button { font:inherit; border:1px solid #d1d5db; background:#fff; padding:8px 14px; border-radius:8px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.6; cursor:default; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .check { display:flex; gap:8px; align-items:flex-start; margin:6px 0; color:var(--ink); font-size:14px; }
+  .check input { margin-top:4px; }
+  .muted { color:var(--quiet); font-size:13px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.good { background:#dcfce7; color:var(--good); } .pill.warn { background:#fef3c7; color:var(--warn); } .pill.bad { background:#fee2e2; color:var(--bad); }
+  .device { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .device b { font-size:15px; }
+  .events { list-style:none; margin:0; padding:0; }
+  .events li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; }
+  .events li .t { color:var(--quiet); font-size:12px; min-width:110px; }
+  .events li.alert { color:var(--bad); font-weight:600; }
+  .setup-text { word-break:break-all; font-family:ui-monospace, Consolas, monospace; font-size:12px; background:#f3f4f6; padding:10px; border-radius:8px; }
+  .hidden { display:none !important; }
+  @media (min-width: 860px) { .wide { grid-column: span 2; } }
+  .center { max-width:420px; margin:40px auto; }
+  .msg { padding:10px 12px; border-radius:8px; background:#eff6ff; color:#1e40af; margin:10px 0; font-size:14px; }
+  .msg.err { background:#fef2f2; color:var(--bad); }
+  .big { font-size:28px; font-weight:700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SafeNest</h1>
+  <span class="who" id="who"></span>
+  <button id="signout" class="hidden">Sign out</button>
+</header>
+<main id="app"></main>
+
+<script>
+/* ------------------------------------------------------------------
+   Optional: fill these in so the dashboard never asks for them.
+   Find both in Supabase: Project Settings > API (Project URL, and the
+   "anon" / "publishable" key). Both are safe to put in a web page.
+------------------------------------------------------------------- */
+const CONFIG = { url: "https://momjwnekcoxsxowiqobl.supabase.co", key: "sb_publishable_lTxPsUB1V6lLdbx6OX81ZQ_sHuZRY1o" };
+
+const CATEGORIES = [
+  ["adult", "Adult content", "Pornography and explicit sites"],
+  ["gambling", "Gambling", "Casinos, betting, lotteries"],
+  ["dating", "Dating and random chat", "Dating apps and stranger-chat sites"],
+  ["social", "Social media", "TikTok, Instagram, Snapchat, Facebook and more"],
+  ["proxies", "Proxies and VPNs", "Sites used to get around filters"],
+  ["doh", "Filter bypass (encrypted DNS)", "Keep this on so browsers cannot skip SafeNest"],
+  ["malware", "Malware and phishing", "Dangerous sites"],
+];
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const app = $("#app");
+let sb = null, user = null, children = [], current = null, refreshTimer = null;
+
+function settings() {
+  if (CONFIG.url && CONFIG.key) return CONFIG;
+  try { return JSON.parse(localStorage.getItem("safenest.server") || "null"); } catch { return null; }
+}
+
+function render(html) { app.innerHTML = html; }
+function msg(text, err = false) { return `<div class="msg ${err ? "err" : ""}">${esc(text)}</div>`; }
+
+/* ---------------- First run: which Supabase project ---------------- */
+function showServerSetup(error) {
+  render(`<div class="center card">
+    <h2>Connect your SafeNest server</h2>
+    <p class="muted">Paste two values from your Supabase project: Project Settings &gt; API.</p>
+    ${error ? msg(error, true) : ""}
+    <label>Project URL</label><input type="text" id="u" placeholder="https://xxxx.supabase.co">
+    <label>Anon or publishable key</label><input type="text" id="k" placeholder="eyJ... or sb_publishable_...">
+    <p><button class="primary" id="save">Continue</button></p>
+  </div>`);
+  $("#save").onclick = () => {
+    const url = $("#u").value.trim().replace(/\/+$/, ""), key = $("#k").value.trim();
+    if (!/^https:\/\/.+/.test(url) || !key) return showServerSetup("Both values are needed.");
+    try { localStorage.setItem("safenest.server", JSON.stringify({ url, key })); } catch {}
+    start();
+  };
+}
+
+/* ---------------- Sign in ---------------- */
+function showSignIn(note, isErr) {
+  $("#signout").classList.add("hidden"); $("#who").textContent = "";
+  render(`<div class="center card">
+    <h2>Parent sign in</h2>
+    ${note ? msg(note, isErr) : ""}
+    <label>Email</label><input type="email" id="email" autocomplete="username">
+    <label>Password</label><input type="password" id="pw" autocomplete="current-password">
+    <p class="row"><button class="primary" id="in">Sign in</button><button id="up">Create account</button></p>
+    <p class="muted">Each parent can create their own account. Only you can see your family's data.</p>
+    <p class="muted"><a href="#" id="server">Change server</a></p>
+  </div>`);
+  const creds = () => ({ email: $("#email").value.trim(), password: $("#pw").value });
+  $("#in").onclick = async () => {
+    const { error } = await sb.auth.signInWithPassword(creds());
+    if (error) showSignIn(error.message, true);
+  };
+  $("#up").onclick = async () => {
+    const c = creds();
+    if (c.password.length < 8) return showSignIn("Use a password of at least 8 characters.", true);
+    const { data, error } = await sb.auth.signUp(c);
+    if (error) return showSignIn(error.message, true);
+    if (!data.session) showSignIn("Account created. Check your email to confirm it, then sign in.");
+  };
+  $("#server").onclick = e => { e.preventDefault(); localStorage.removeItem("safenest.server"); showServerSetup(); };
+}
+
+/* ---------------- Main ---------------- */
+async function loadChildren() {
+  const { data, error } = await sb.from("children").select("id,name,birth_year").order("created_at");
+  if (error) throw error;
+  children = data;
+  if (!current || !children.find(c => c.id === current)) current = children[0]?.id ?? null;
+}
+
+async function showHome() {
+  try { await loadChildren(); } catch (e) { return render(msg("Could not load your family: " + e.message, true)); }
+  if (!children.length) return showAddChild(true);
+  await showChild();
+}
+
+function showAddChild(first) {
+  render(`<div class="center card">
+    <h2>${first ? "Welcome! Add your child" : "Add a child"}</h2>
+    <label>Name</label><input type="text" id="name" placeholder="Sashti">
+    <label>Birth year (optional)</label><input type="number" id="by" min="2005" max="2030">
+    <p class="row"><button class="primary" id="add">Add</button>${first ? "" : '<button id="cancel">Cancel</button>'}</p>
+  </div>`);
+  $("#add").onclick = async () => {
+    const name = $("#name").value.trim(); if (!name) return;
+    const by = parseInt($("#by").value) || null;
+    const { data, error } = await sb.rpc("add_child", { child_name: name, child_birth_year: by });
+    if (error) return alert(error.message);
+    current = data;
+    // Use this browser's time zone for bedtime.
+    await sb.from("rules").update({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }).eq("child_id", data);
+    showHome();
+  };
+  if (!first) $("#cancel").onclick = showHome;
+}
+
+function ago(ts) {
+  if (!ts) return "never";
+  const s = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (s < 90) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return new Date(ts).toLocaleDateString();
+}
+
+const ALERTS = new Set(["tamper_vpn_off", "tamper_admin_off", "tamper_vpn_permission_removed", "tamper_dns_changed",
+  "tamper_browser_policy", "protection_stopped", "wrong_pin", "uninstalled"]);
+
+function describe(ev, devices) {
+  const d = ev.detail || {}, dev = devices.find(x => x.id === ev.device_id)?.name || "a device";
+  switch (ev.kind) {
+    case "paired": return `New device paired: ${dev} (${d.platform})`;
+    case "protection_on": return `Protection turned on — ${dev}`;
+    case "protection_stopped": return `Protection stopped on ${dev}`;
+    case "protection_paused_by_parent": return `Protection stopped with the parent PIN — ${dev}`;
+    case "tamper_vpn_off": return `The filter was turned off in phone Settings — ${dev}`;
+    case "tamper_admin_off": return `Uninstall protection was turned off — ${dev}`;
+    case "tamper_vpn_permission_removed": return `The filter permission was removed — ${dev}`;
+    case "tamper_dns_changed": return `Someone changed the network settings (SafeNest restored them) — ${dev}`;
+    case "tamper_browser_policy": return `Browser safety settings were removed (restored) — ${dev}`;
+    case "wrong_pin": return `Wrong parent PIN entered — ${dev}`;
+    case "uninstalled": return `SafeNest was removed from ${dev}`;
+    case "time_limit_reached": return `Daily screen time used up (${d.minutes ?? "?"} min) — ${dev}`;
+    case "session_locked": return `Laptop locked (${d.reason === "Bedtime" ? "bedtime" : "time limit"}) — ${dev}`;
+    case "blocked_site": return `Blocked ${d.domain} (${d.category})${d.count > 1 ? ` ×${d.count}` : ""} — ${dev}`;
+    default: return `${ev.kind} — ${dev}`;
+  }
+}
+
+async function showChild() {
+  clearInterval(refreshTimer);
+  const child = children.find(c => c.id === current);
+  const [rulesRes, devRes, evRes] = await Promise.all([
+    sb.from("rules").select("*").eq("child_id", current).single(),
+    sb.from("devices").select("id,name,platform,protection_on,minutes_today,last_seen,app_version,created_at").eq("child_id", current).order("created_at"),
+    sb.from("events").select("id,kind,detail,device_id,created_at").eq("child_id", current).order("created_at", { ascending: false }).limit(150),
+  ]);
+  if (rulesRes.error) return render(msg(rulesRes.error.message, true));
+  const r = rulesRes.data, devices = devRes.data || [], events = evRes.data || [];
+  const paused = r.paused_until && new Date(r.paused_until) > new Date();
+  const zones = Array.from(new Set([r.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone,
+    "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Kolkata", "Europe/London"]));
+  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+  const blockedToday = {};
+  events.filter(e => e.kind === "blocked_site" && new Date(e.created_at) >= todayStart)
+    .forEach(e => { const k = e.detail.domain; blockedToday[k] = (blockedToday[k] || 0) + (e.detail.count || 1); });
+  const topBlocked = Object.entries(blockedToday).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const alertsToday = events.filter(e => ALERTS.has(e.kind) && new Date(e.created_at) >= todayStart).length;
+  const maxMinutes = Math.max(0, ...devices.map(d => d.minutes_today || 0));
+
+  render(`
+  <div class="tabs">${children.map(c => `<button data-id="${c.id}" class="${c.id === current ? "on" : ""}">${esc(c.name)}</button>`).join("")}
+    <button id="addchild">+ Add child</button></div>
+
+  <div class="grid">
+    <div class="card"><div class="muted">Internet now</div>
+      <div class="big">${paused ? "Paused" : "On"}</div>
+      <div class="muted">${paused ? "until " + new Date(r.paused_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : r.bedtime_enabled ? `Bedtime ${r.bedtime_start.slice(0, 5)}–${r.bedtime_end.slice(0, 5)}` : "No bedtime set"}</div>
+      <p class="row">${paused ? '<button class="primary" id="resume">Resume now</button>' :
+        '<button data-pause="15">Pause 15 min</button><button data-pause="60">Pause 1 h</button><button data-pause="tomorrow">Until tomorrow</button>'}</p>
+    </div>
+    <div class="card"><div class="muted">Screen time today (busiest device)</div>
+      <div class="big">${maxMinutes} min</div>
+      <div class="muted">${r.daily_limit_minutes != null ? `Daily limit ${r.daily_limit_minutes} min` : "No daily limit"}</div></div>
+    <div class="card"><div class="muted">Alerts today</div>
+      <div class="big" style="color:${alertsToday ? "var(--bad)" : "inherit"}">${alertsToday}</div>
+      <div class="muted">${Object.keys(blockedToday).length} sites blocked today</div></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><h2 style="flex:1;margin:0">Devices</h2><button class="primary" id="pair">Add a device</button></div>
+    <div id="pairbox" class="hidden"></div>
+    <div class="grid" style="margin-top:12px">
+    ${devices.length ? devices.map(d => {
+      const online = d.last_seen && Date.now() - new Date(d.last_seen) < 12 * 60 * 1000;
+      const state = !online ? '<span class="pill warn">Offline</span>' : d.protection_on ? '<span class="pill good">Protected</span>' : '<span class="pill bad">Protection off</span>';
+      return `<div class="device"><b>${esc(d.name)}</b> ${state}
+        <div class="muted">${d.platform === "android" ? "Android phone" : "Windows laptop"} · v${esc(d.app_version || "?")}</div>
+        <div class="muted">Last seen ${ago(d.last_seen)} · Screen time today ${d.minutes_today ?? "–"} min</div>
+        <p><button class="danger" data-remove="${d.id}">Remove</button></p></div>`;
+    }).join("") : '<p class="muted">No devices yet. Tap "Add a device" to set up her phone or laptop.</p>'}
+    </div>
+  </div>
+
+  <div class="card" id="rules">
+    <h2>Rules for ${esc(child.name)}</h2>
+    <div class="grid">
+      <div><b>Block these</b>
+        ${CATEGORIES.map(([k, name, help]) => `<label class="check"><input type="checkbox" data-cat="${k}" ${r.blocked_categories.includes(k) ? "checked" : ""}><span>${name}<br><span class="muted">${help}</span></span></label>`).join("")}
+      </div>
+      <div><b>Safety</b>
+        <label class="check"><input type="checkbox" id="safe" ${r.safe_search ? "checked" : ""}><span>Safe Search on Google, Bing and DuckDuckGo</span></label>
+        <label class="check"><input type="checkbox" id="yt" ${r.youtube_restricted ? "checked" : ""}><span>YouTube Restricted Mode</span></label>
+        <label class="check"><input type="checkbox" id="ads" ${r.block_ads ? "checked" : ""}><span>Block ads and trackers</span></label>
+        <b style="display:block;margin-top:14px">Time</b>
+        <label>Daily screen time limit (minutes, empty = no limit)</label>
+        <input type="number" id="limit" min="0" max="1440" value="${r.daily_limit_minutes ?? ""}">
+        <label class="check"><input type="checkbox" id="bed" ${r.bedtime_enabled ? "checked" : ""}><span>Bedtime: internet off and laptop locked</span></label>
+        <div class="row"><div style="flex:1"><label>From</label><input type="time" id="bs" value="${r.bedtime_start.slice(0, 5)}"></div>
+          <div style="flex:1"><label>Until</label><input type="time" id="be" value="${r.bedtime_end.slice(0, 5)}"></div></div>
+        <label>Time zone</label><select id="tz">${zones.map(z => `<option ${z === r.timezone ? "selected" : ""}>${esc(z)}</option>`).join("")}</select>
+      </div>
+      <div><b>Your own lists</b>
+        <label>Always block (one site per line)</label><textarea id="cb" placeholder="roblox.com">${esc(r.custom_blocked.join("\n"))}</textarea>
+        <label>Always allow, even at bedtime (one per line)</label><textarea id="ca" placeholder="school.instructure.com">${esc(r.custom_allowed.join("\n"))}</textarea>
+      </div>
+    </div>
+    <p class="row"><button class="primary" id="saverules">Save rules</button><span class="muted" id="saved"></span></p>
+    <p class="muted">Devices pick up changes within 5 minutes. Rules version ${r.version}.</p>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h2>Most blocked today</h2>
+      ${topBlocked.length ? `<ul class="events">${topBlocked.map(([d, n]) => `<li><span style="flex:1">${esc(d)}</span><span class="muted">${n}</span></li>`).join("")}</ul>` : '<p class="muted">Nothing blocked yet today.</p>'}
+    </div>
+    <div class="card wide"><h2>Activity and alerts</h2>
+      ${events.length ? `<ul class="events">${events.slice(0, 60).map(e => `<li class="${ALERTS.has(e.kind) ? "alert" : ""}"><span class="t">${new Date(e.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span><span>${esc(describe(e, devices))}</span></li>`).join("")}</ul>` : '<p class="muted">No activity yet.</p>'}
+    </div>
+  </div>`);
+
+  app.querySelectorAll(".tabs button[data-id]").forEach(b => b.onclick = () => { current = b.dataset.id; showChild(); });
+  $("#addchild").onclick = () => showAddChild(false);
+  app.querySelectorAll("[data-pause]").forEach(b => b.onclick = async () => {
+    let until;
+    if (b.dataset.pause === "tomorrow") { until = new Date(); until.setDate(until.getDate() + 1); until.setHours(7, 0, 0, 0); }
+    else until = new Date(Date.now() + parseInt(b.dataset.pause) * 60000);
+    await sb.from("rules").update({ paused_until: until.toISOString() }).eq("child_id", current);
+    showChild();
+  });
+  if ($("#resume")) $("#resume").onclick = async () => { await sb.from("rules").update({ paused_until: null }).eq("child_id", current); showChild(); };
+  app.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
+    if (!confirm("Remove this device? It keeps its last rules but stops reporting. Uninstall SafeNest on it too.")) return;
+    await sb.from("devices").delete().eq("id", b.dataset.remove); showChild();
+  });
+  $("#pair").onclick = makePairCode;
+  $("#saverules").onclick = async () => {
+    const lines = id => $(id).value.split(/[\s,]+/).map(s => s.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0]).filter(Boolean);
+    const limit = $("#limit").value.trim();
+    const upd = {
+      blocked_categories: [...app.querySelectorAll("[data-cat]")].filter(x => x.checked).map(x => x.dataset.cat),
+      safe_search: $("#safe").checked, youtube_restricted: $("#yt").checked, block_ads: $("#ads").checked,
+      daily_limit_minutes: limit === "" ? null : Math.max(0, Math.min(1440, parseInt(limit) || 0)),
+      bedtime_enabled: $("#bed").checked, bedtime_start: $("#bs").value || "20:30", bedtime_end: $("#be").value || "07:00",
+      timezone: $("#tz").value, custom_blocked: lines("#cb"), custom_allowed: lines("#ca"),
+    };
+    const { error } = await sb.from("rules").update(upd).eq("child_id", current);
+    $("#saved").textContent = error ? "Could not save: " + error.message : "Saved ✓";
+    if (!error) setTimeout(showChild, 800);
+  };
+  refreshTimer = setInterval(() => { if (!document.activeElement || !$("#rules").contains(document.activeElement)) showChild(); }, 60000);
+}
+
+async function makePairCode() {
+  const box = $("#pairbox");
+  const { data: code, error } = await sb.rpc("create_pair_code", { child: current });
+  if (error) { box.innerHTML = msg(error.message, true); box.classList.remove("hidden"); return; }
+  const s = settings();
+  const json = JSON.stringify({ u: s.url, k: s.key, c: code });
+  const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const text = "SN1:" + b64;
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="msg">
+    <b>Setup text (valid 15 minutes, works once)</b>
+    <div class="setup-text" id="st">${esc(text)}</div>
+    <p class="row"><button class="primary" id="copy">Copy setup text</button>
+      <a href="safenest://setup?d=${encodeURIComponent(b64)}">Open in SafeNest (on the child's phone)</a></p>
+    <p><b>Android phone:</b> install the SafeNest app, open it, paste this text, choose a parent PIN, then follow the checklist.<br>
+    <b>Windows laptop:</b> double-click "Install SafeNest.cmd", allow administrator access, paste this text when asked, and type her Windows account name.</p>
+  </div>`;
+  $("#copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied ✓"; }
+    catch { const range = document.createRange(); range.selectNodeContents($("#st")); getSelection().removeAllRanges(); getSelection().addRange(range); }
+  };
+}
+
+/* ---------------- Start ---------------- */
+async function start() {
+  const s = settings();
+  if (!s) return showServerSetup();
+  if (!window.supabase) return render(msg("Could not load the Supabase library. Check your internet connection.", true));
+  sb = window.supabase.createClient(s.url, s.key);
+  sb.auth.onAuthStateChange((_event, session) => {
+    const was = user?.id;
+    user = session?.user ?? null;
+    if (user && user.id !== was) {
+      $("#who").textContent = user.email; $("#signout").classList.remove("hidden"); showHome();
+    } else if (!user) showSignIn();
+  });
+  const { data } = await sb.auth.getSession();
+  if (!data.session) showSignIn();
+}
+$("#signout").onclick = async () => { clearInterval(refreshTimer); await sb.auth.signOut(); };
+start();
+</script>
+</body>
+</html>
