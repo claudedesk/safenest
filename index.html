@@ -85,6 +85,31 @@ const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const app = $("#app");
 let sb = null, user = null, children = [], current = null, refreshTimer = null;
+let histRange = "today", histFilter = "all";
+
+const HIST_RANGES = { today: "Today", yesterday: "Yesterday", "7": "Last 7 days", "30": "Last 30 days" };
+const HIST_FILTERS = { all: "Everything", alerts: "Alerts only", blocked: "Blocked sites", limits: "Time limits and bedtime", devices: "Device changes" };
+const DEVICE_KINDS = new Set(["paired", "protection_on", "protection_paused_by_parent", "protection_stopped", "uninstalled"]);
+const LIMIT_KINDS = new Set(["time_limit_reached", "session_locked"]);
+
+function dayStart(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function rangeBounds(key) {
+  const today = dayStart(new Date());
+  if (key === "today") return { start: today, end: new Date(today.getTime() + 864e5), days: 1 };
+  if (key === "yesterday") return { start: new Date(today.getTime() - 864e5), end: today, days: 1 };
+  const n = parseInt(key);
+  return { start: new Date(today.getTime() - (n - 1) * 864e5), end: new Date(today.getTime() + 864e5), days: n };
+}
+function matchesFilter(e) {
+  switch (histFilter) {
+    case "alerts": return ALERTS.has(e.kind);
+    case "blocked": return e.kind === "blocked_site";
+    case "limits": return LIMIT_KINDS.has(e.kind);
+    case "devices": return DEVICE_KINDS.has(e.kind);
+    default: return true;
+  }
+}
 
 function settings() {
   if (CONFIG.url && CONFIG.key) return CONFIG;
@@ -231,21 +256,52 @@ function describe(ev, devices) {
 async function showChild() {
   clearInterval(refreshTimer);
   const child = children.find(c => c.id === current);
-  const [rulesRes, devRes, evRes] = await Promise.all([
+  const todayStart = dayStart(new Date());
+  const range = rangeBounds(histRange);
+  const fetchFrom = new Date(Math.min(range.start.getTime(), todayStart.getTime()));
+  const [rulesRes, devRes, evRes, useRes] = await Promise.all([
     sb.from("rules").select("*").eq("child_id", current).single(),
     sb.from("devices").select("id,name,platform,protection_on,minutes_today,last_seen,app_version,created_at").eq("child_id", current).order("created_at"),
-    sb.from("events").select("id,kind,detail,device_id,created_at").eq("child_id", current).order("created_at", { ascending: false }).limit(150),
+    sb.from("events").select("id,kind,detail,device_id,created_at").eq("child_id", current)
+      .gte("created_at", fetchFrom.toISOString()).order("created_at", { ascending: false }).limit(3000),
+    sb.from("usage_daily").select("device_id,day,minutes").eq("child_id", current).gte("day", ymd(range.start)).order("day"),
   ]);
   if (rulesRes.error) return render(msg(rulesRes.error.message, true));
-  const r = rulesRes.data, devices = devRes.data || [], events = evRes.data || [];
+  const r = rulesRes.data, devices = devRes.data || [], events = evRes.data || [], usage = useRes.data || [];
   const paused = r.paused_until && new Date(r.paused_until) > new Date();
   const zones = Array.from(new Set([r.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone,
     "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Kolkata", "Europe/London"]));
-  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
   const blockedToday = {};
   events.filter(e => e.kind === "blocked_site" && new Date(e.created_at) >= todayStart)
     .forEach(e => { const k = e.detail.domain; blockedToday[k] = (blockedToday[k] || 0) + (e.detail.count || 1); });
-  const topBlocked = Object.entries(blockedToday).sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+  // ---- History for the chosen period ----
+  const inRange = events.filter(e => { const t = new Date(e.created_at); return t >= range.start && t < range.end; });
+  const blockedInRange = {};
+  inRange.filter(e => e.kind === "blocked_site")
+    .forEach(e => { const k = e.detail.domain; blockedInRange[k] = (blockedInRange[k] || 0) + (e.detail.count || 1); });
+  const topBlocked = Object.entries(blockedInRange).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const shown = inRange.filter(matchesFilter);
+  const devName = id => devices.find(d => d.id === id)?.name || "Removed device";
+  const dayRows = [];
+  for (let i = 0; i < range.days; i++) {
+    const d = new Date(range.start.getTime() + i * 864e5), key = ymd(d);
+    const rows = usage.filter(u => u.day === key);
+    dayRows.push({ d, total: rows.reduce((a, u) => a + u.minutes, 0), parts: rows.map(u => `${devName(u.device_id)}: ${u.minutes} min`).join(" · ") });
+  }
+  dayRows.reverse(); // newest first
+  const barMax = Math.max(r.daily_limit_minutes || 0, ...dayRows.map(x => x.total), 1);
+  const byDay = [];
+  for (const e of shown) {
+    const k = ymd(new Date(e.created_at));
+    if (!byDay.length || byDay[byDay.length - 1].k !== k) byDay.push({ k, d: new Date(e.created_at), items: [] });
+    byDay[byDay.length - 1].items.push(e);
+  }
+  const dayLabel = d => { const k = ymd(d); return k === ymd(new Date()) ? "Today" : k === ymd(new Date(Date.now() - 864e5)) ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
+  const alertsInRange = inRange.filter(e => ALERTS.has(e.kind)).length;
+  const blockedTotal = Object.values(blockedInRange).reduce((a, b) => a + b, 0);
+  const screenTotal = dayRows.reduce((a, x) => a + x.total, 0);
+
   const alertsToday = events.filter(e => ALERTS.has(e.kind) && new Date(e.created_at) >= todayStart).length;
   const maxMinutes = Math.max(0, ...devices.map(d => d.minutes_today || 0));
   const bedNow = r.bedtime_enabled && inWindow(clockIn(r.timezone), r.bedtime_start.slice(0, 5), r.bedtime_end.slice(0, 5));
@@ -320,20 +376,37 @@ async function showChild() {
     <p class="muted">Devices pick up changes within 5 minutes. Rules version ${r.version}.</p>
   </div>
 
-  <div class="grid">
-    <div class="card"><h2>Most blocked today</h2>
-      ${topBlocked.length ? `<ul class="events">${topBlocked.map(([d, n]) => `<li><span style="flex:1">${esc(d)}</span><span class="muted">${n}</span></li>`).join("")}</ul>` : '<p class="muted">Nothing blocked yet today.</p>'}
+  <div class="card" id="history">
+    <div class="row"><h2 style="flex:1;margin:0">History</h2>
+      <select id="hrange" style="width:auto">${Object.entries(HIST_RANGES).map(([k, v]) => `<option value="${k}" ${k === histRange ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <select id="hfilter" style="width:auto">${Object.entries(HIST_FILTERS).map(([k, v]) => `<option value="${k}" ${k === histFilter ? "selected" : ""}>${v}</option>`).join("")}</select>
     </div>
-    <div class="card wide"><h2>Activity and alerts</h2>
-      ${events.length ? `<ul class="events">${events.slice(0, 60).map(e => `<li class="${ALERTS.has(e.kind) ? "alert" : ""}"><span class="t">${new Date(e.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span><span>${esc(describe(e, devices))}</span></li>`).join("")}</ul>` : '<p class="muted">No activity yet.</p>'}
+    <p class="muted">${HIST_RANGES[histRange]}: ${screenTotal} min screen time · ${blockedTotal} blocked attempts · ${alertsInRange} alert${alertsInRange === 1 ? "" : "s"}</p>
+    <div class="grid">
+      <div><b>Screen time per day</b>
+        ${dayRows.map(x => `<div style="margin:8px 0" title="${esc(x.parts || "No usage recorded")}">
+          <div class="row" style="justify-content:space-between;font-size:13px"><span>${dayLabel(x.d)}</span><span class="muted">${x.total} min</span></div>
+          <div style="height:10px;background:#f3f4f6;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(100 * x.total / barMax)}%;background:${r.daily_limit_minutes != null && x.total >= r.daily_limit_minutes ? "var(--bad)" : "var(--accent)"}"></div></div>
+          ${x.parts ? `<div class="muted" style="font-size:12px">${esc(x.parts)}</div>` : ""}</div>`).join("")}
+        ${r.daily_limit_minutes != null ? `<p class="muted" style="font-size:12px">Red = daily limit (${r.daily_limit_minutes} min) reached. Daily history starts Dec 4, 2026.</p>` : '<p class="muted" style="font-size:12px">Daily history starts Dec 4, 2026.</p>'}
+      </div>
+      <div><b>Most blocked sites</b>
+        ${topBlocked.length ? `<ul class="events">${topBlocked.map(([d, n]) => `<li><span style="flex:1">${esc(d)}</span><span class="muted">${n}</span></li>`).join("")}</ul>` : '<p class="muted">Nothing blocked in this period.</p>'}
+      </div>
     </div>
+    <h2 style="margin-top:18px">Activity</h2>
+    ${byDay.length ? byDay.map(g => `<div style="margin-top:10px"><b style="font-size:13px">${dayLabel(g.d)}</b>
+      <ul class="events">${g.items.map(e => `<li class="${ALERTS.has(e.kind) ? "alert" : ""}"><span class="t">${new Date(e.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>${esc(describe(e, devices))}</span></li>`).join("")}</ul></div>`).join("")
+      : '<p class="muted">Nothing recorded for this period and filter.</p>'}
   </div>`);
 
   app.querySelectorAll(".tabs button[data-id]").forEach(b => b.onclick = () => { current = b.dataset.id; showChild(); });
+  $("#hrange").onchange = e => { histRange = e.target.value; showChild(); };
+  $("#hfilter").onchange = e => { histFilter = e.target.value; showChild(); };
   $("#addchild").onclick = () => showAddChild(false);
   app.querySelectorAll("[data-pause]").forEach(b => b.onclick = async () => {
     let until;
-    if (b.dataset.pause === "tomorrow") { until = new Date(); until.setDate(until.getDate() + 1); until.setHours(7, 0, 0, 0); }
+    if (b.dataset.pause === "tomorrow") { until = new Date(); if (until.getHours() >= 7) until.setDate(until.getDate() + 1); until.setHours(7, 0, 0, 0); }
     else until = new Date(Date.now() + parseInt(b.dataset.pause) * 60000);
     await sb.from("rules").update({ paused_until: until.toISOString() }).eq("child_id", current);
     showChild();
@@ -379,7 +452,7 @@ async function showChild() {
     $("#saved").textContent = error ? "Could not save: " + error.message : "Saved ✓";
     if (!error) setTimeout(showChild, 800);
   };
-  refreshTimer = setInterval(() => { if (!document.activeElement || !$("#rules").contains(document.activeElement)) showChild(); }, 60000);
+  refreshTimer = setInterval(() => { const a = document.activeElement; if (!a || (!$("#rules").contains(a) && !$("#history").contains(a))) showChild(); }, 60000);
 }
 
 async function makePairCode() {
