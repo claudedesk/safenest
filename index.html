@@ -7,57 +7,91 @@
 <meta name="theme-color" content="#2563eb">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  :root { --ink:#111827; --quiet:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --card:#fff; --accent:#2563eb; --good:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  :root { --ink:#1e1b4b; --quiet:#6b7280; --line:#ede9fe; --card:#fff; --accent:#7c3aed; --accent2:#ec4899;
+          --good:#059669; --warn:#d97706; --bad:#e11d48; --blue:#2563eb; --teal:#0d9488; }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:2; }
-  header h1 { font-size:18px; margin:0; flex:1; }
-  header .who { color:var(--quiet); font-size:13px; }
-  main { max-width:980px; margin:0 auto; padding:20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
-  .card h2 { font-size:16px; margin:0 0 12px; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); min-height:100vh;
+         background: radial-gradient(1200px 600px at 10% -10%, #ddd6fe 0%, transparent 60%),
+                     radial-gradient(900px 500px at 110% 10%, #fbcfe8 0%, transparent 55%),
+                     radial-gradient(900px 600px at 50% 110%, #a5f3fc 0%, transparent 60%), #f5f3ff; background-attachment: fixed; }
+  header { background: linear-gradient(90deg, #6d28d9, #db2777 55%, #f97316); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:12px;
+           position:sticky; top:0; z-index:2; box-shadow:0 4px 18px rgba(109,40,217,.25); }
+  header h1 { font-size:20px; margin:0; flex:1; letter-spacing:.2px; }
+  header h1 .logo { display:inline-block; width:28px; height:28px; border-radius:8px; background:rgba(255,255,255,.22); text-align:center; line-height:28px; margin-right:8px; }
+  header .who { color:rgba(255,255,255,.9); font-size:13px; }
+  header button { background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.4); color:#fff; }
+  main { max-width:1000px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:none; border-radius:18px; padding:18px; margin-bottom:16px;
+          box-shadow:0 1px 2px rgba(30,27,75,.06), 0 8px 24px rgba(30,27,75,.07); position:relative; overflow:hidden; }
+  .card h2 { font-size:17px; margin:0 0 12px; }
+  .card.band:before { content:""; position:absolute; left:0; top:0; right:0; height:5px; background:var(--band, var(--accent)); }
+  .band-dev { --band: linear-gradient(90deg,#0ea5e9,#6366f1); }
+  .band-rules { --band: linear-gradient(90deg,#10b981,#14b8a6); }
+  .band-hist { --band: linear-gradient(90deg,#f59e0b,#ec4899,#8b5cf6); }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
   label { display:block; font-size:13px; color:var(--quiet); margin:10px 0 4px; }
   input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], select, textarea {
-    width:100%; padding:9px 10px; border:1px solid #d1d5db; border-radius:8px; font:inherit; background:#fff; }
+    width:100%; padding:9px 10px; border:1.5px solid #e4e0f5; border-radius:10px; font:inherit; background:#fff; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(124,58,237,.15); }
   textarea { min-height:84px; font-family: ui-monospace, Consolas, monospace; font-size:13px; }
-  button { font:inherit; border:1px solid #d1d5db; background:#fff; padding:8px 14px; border-radius:8px; cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button { font:inherit; border:1.5px solid #e4e0f5; background:#fff; padding:8px 14px; border-radius:10px; cursor:pointer; color:var(--ink); font-weight:500; }
+  button:hover { border-color:#c4b5fd; }
+  button.primary { background:linear-gradient(135deg,#7c3aed,#db2777); border-color:transparent; color:#fff; box-shadow:0 4px 12px rgba(124,58,237,.3); }
   button.danger { color:var(--bad); }
   button:disabled { opacity:.6; cursor:default; }
   .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
-  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .tabs button { border-radius:999px; padding:8px 18px; }
+  .tabs button.on { background:linear-gradient(135deg,#4f46e5,#7c3aed); color:#fff; border-color:transparent; box-shadow:0 4px 12px rgba(79,70,229,.3); }
   .check { display:flex; gap:8px; align-items:flex-start; margin:6px 0; color:var(--ink); font-size:14px; }
-  .check input { margin-top:4px; }
+  .check input { margin-top:4px; accent-color:var(--accent); width:17px; height:17px; }
   .muted { color:var(--quiet); font-size:13px; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
-  .pill.good { background:#dcfce7; color:var(--good); } .pill.warn { background:#fef3c7; color:var(--warn); } .pill.bad { background:#fee2e2; color:var(--bad); }
-  .device { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+  .pill.good { background:#d1fae5; color:var(--good); } .pill.warn { background:#fef3c7; color:var(--warn); } .pill.bad { background:#ffe4e6; color:var(--bad); }
+  .device { border-radius:14px; padding:12px 14px; background:#fafaff; border-left:5px solid #a78bfa; }
+  .device.android { border-left-color:#22c55e; background:linear-gradient(90deg,#f0fdf4,#fff 70%); }
+  .device.windows { border-left-color:#3b82f6; background:linear-gradient(90deg,#eff6ff,#fff 70%); }
   .device b { font-size:15px; }
   .events { list-style:none; margin:0; padding:0; }
   .events li { padding:8px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; }
-  .events li .t { color:var(--quiet); font-size:12px; min-width:110px; }
-  .events li.alert { color:var(--bad); font-weight:600; }
-  .setup-text { word-break:break-all; font-family:ui-monospace, Consolas, monospace; font-size:12px; background:#f3f4f6; padding:10px; border-radius:8px; }
+  .events li .t { color:var(--quiet); font-size:12px; min-width:84px; }
+  .events li.alert { color:var(--bad); font-weight:600; background:linear-gradient(90deg,#fff1f2,transparent); border-radius:6px; padding-left:6px; }
+  .setup-text { word-break:break-all; font-family:ui-monospace, Consolas, monospace; font-size:12px; background:#f5f3ff; padding:10px; border-radius:10px; }
   .hidden { display:none !important; }
+  .sub { font-size:14px; font-weight:700; margin:0 0 6px; display:flex; align-items:center; gap:6px; }
+  .tile { border-radius:14px; padding:14px; background:#faf5ff; }
+  .tile.t-time { background:linear-gradient(160deg,#eef2ff,#fff); } .tile.t-apps { background:linear-gradient(160deg,#ecfdf5,#fff); }
+  .tile.t-web { background:linear-gradient(160deg,#ecfeff,#fff); } .tile.t-blocked { background:linear-gradient(160deg,#fff1f2,#fff); }
+  .bar { height:10px; background:rgba(30,27,75,.07); border-radius:6px; overflow:hidden; }
+  .bar > div { height:100%; border-radius:6px; }
+  /* Colourful stat cards */
+  .stat { color:#fff; }
+  .stat .muted { color:rgba(255,255,255,.88); }
+  .stat button { background:rgba(255,255,255,.2); border-color:rgba(255,255,255,.45); color:#fff; }
+  .stat button.primary { background:#fff; color:#be123c; box-shadow:0 4px 12px rgba(0,0,0,.15); }
+  .stat-on { background:linear-gradient(140deg,#10b981,#0d9488); }
+  .stat-off { background:linear-gradient(140deg,#f43f5e,#e11d48 60%,#be123c); }
+  .stat-time { background:linear-gradient(140deg,#6366f1,#8b5cf6 60%,#a855f7); }
+  .stat-alert { background:linear-gradient(140deg,#f59e0b,#f97316 60%,#ef4444); }
+  .stat-calm { background:linear-gradient(140deg,#0ea5e9,#06b6d4); }
+  .stat .icon { position:absolute; right:14px; bottom:6px; font-size:54px; opacity:.18; }
   .switch { position:relative; display:inline-block; width:60px; height:34px; flex:none; }
   .switch input { opacity:0; width:0; height:0; }
-  .slider { position:absolute; inset:0; background:#d1d5db; border-radius:999px; transition:.2s; cursor:pointer; }
-  .slider:before { content:""; position:absolute; width:28px; height:28px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
-  .switch input:checked + .slider { background:var(--good); }
+  .slider { position:absolute; inset:0; background:rgba(255,255,255,.3); border:2px solid rgba(255,255,255,.7); border-radius:999px; transition:.2s; cursor:pointer; }
+  .slider:before { content:""; position:absolute; width:24px; height:24px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .switch input:checked + .slider { background:rgba(255,255,255,.35); }
   .switch input:checked + .slider:before { transform:translateX(26px); }
-  .switch input:focus-visible + .slider { outline:2px solid var(--accent); outline-offset:2px; }
+  .switch input:focus-visible + .slider { outline:2px solid #fff; outline-offset:2px; }
   @media (min-width: 860px) { .wide { grid-column: span 2; } }
   .center { max-width:420px; margin:40px auto; }
-  .msg { padding:10px 12px; border-radius:8px; background:#eff6ff; color:#1e40af; margin:10px 0; font-size:14px; }
-  .msg.err { background:#fef2f2; color:var(--bad); }
-  .big { font-size:28px; font-weight:700; }
+  .msg { padding:10px 12px; border-radius:10px; background:#f5f3ff; color:#5b21b6; margin:10px 0; font-size:14px; }
+  .msg.err { background:#fff1f2; color:var(--bad); }
+  .big { font-size:32px; font-weight:800; letter-spacing:-.5px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>SafeNest</h1>
+  <h1><span class="logo">🛡️</span>SafeNest</h1>
   <span class="who" id="who"></span>
   <button id="signout" class="hidden">Sign out</button>
 </header>
@@ -87,7 +121,7 @@ const app = $("#app");
 let sb = null, user = null, children = [], current = null, refreshTimer = null;
 let histRange = "today", histFilter = "all";
 
-const HIST_RANGES = { today: "Today", yesterday: "Yesterday", "7": "Last 7 days", "30": "Last 30 days" };
+const HIST_RANGES = { today: "Today", yesterday: "Yesterday", "7": "Last 7 days", month: "This month", lastmonth: "Last month", "30": "Last 30 days" };
 const HIST_FILTERS = { all: "Everything", alerts: "Alerts only", blocked: "Blocked sites", limits: "Time limits and bedtime", devices: "Device changes" };
 const DEVICE_KINDS = new Set(["paired", "protection_on", "protection_paused_by_parent", "protection_stopped", "uninstalled"]);
 const LIMIT_KINDS = new Set(["time_limit_reached", "session_locked"]);
@@ -98,6 +132,9 @@ function rangeBounds(key) {
   const today = dayStart(new Date());
   if (key === "today") return { start: today, end: new Date(today.getTime() + 864e5), days: 1 };
   if (key === "yesterday") return { start: new Date(today.getTime() - 864e5), end: today, days: 1 };
+  const span = (a, b) => ({ start: a, end: b, days: Math.round((b - a) / 864e5) });
+  if (key === "month") return span(new Date(today.getFullYear(), today.getMonth(), 1), new Date(today.getTime() + 864e5));
+  if (key === "lastmonth") return span(new Date(today.getFullYear(), today.getMonth() - 1, 1), new Date(today.getFullYear(), today.getMonth(), 1));
   const n = parseInt(key);
   return { start: new Date(today.getTime() - (n - 1) * 864e5), end: new Date(today.getTime() + 864e5), days: n };
 }
@@ -263,15 +300,18 @@ async function showChild() {
   const todayStart = dayStart(new Date());
   const range = rangeBounds(histRange);
   const fetchFrom = new Date(Math.min(range.start.getTime(), todayStart.getTime()));
-  const [rulesRes, devRes, evRes, useRes] = await Promise.all([
+  const [rulesRes, devRes, evRes, useRes, appRes, webRes] = await Promise.all([
     sb.from("rules").select("*").eq("child_id", current).single(),
     sb.from("devices").select("id,name,platform,protection_on,minutes_today,last_seen,app_version,created_at").eq("child_id", current).order("created_at"),
     sb.from("events").select("id,kind,detail,device_id,created_at").eq("child_id", current)
       .gte("created_at", fetchFrom.toISOString()).order("created_at", { ascending: false }).limit(3000),
-    sb.from("usage_daily").select("device_id,day,minutes").eq("child_id", current).gte("day", ymd(range.start)).order("day"),
+    sb.from("usage_daily").select("device_id,day,minutes").eq("child_id", current).gte("day", ymd(range.start)).lt("day", ymd(range.end)).order("day"),
+    sb.from("app_usage_daily").select("app,label,minutes").eq("child_id", current).gte("day", ymd(range.start)).lt("day", ymd(range.end)).limit(5000),
+    sb.from("web_daily").select("domain,visits").eq("child_id", current).gte("day", ymd(range.start)).lt("day", ymd(range.end)).limit(5000),
   ]);
   if (rulesRes.error) return render(msg(rulesRes.error.message, true));
   const r = rulesRes.data, devices = devRes.data || [], events = evRes.data || [], usage = useRes.data || [];
+  const appRows = appRes.data || [], webRows = webRes.data || [];
   const paused = r.paused_until && new Date(r.paused_until) > new Date();
   const zones = Array.from(new Set([r.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone,
     "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Asia/Kolkata", "Europe/London"]));
@@ -302,6 +342,19 @@ async function showChild() {
     byDay[byDay.length - 1].items.push(e);
   }
   const dayLabel = d => { const k = ymd(d); return k === ymd(new Date()) ? "Today" : k === ymd(new Date(Date.now() - 864e5)) ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
+  const appTotals = {};
+  appRows.forEach(a => { const k = a.label || a.app; appTotals[k] = (appTotals[k] || 0) + a.minutes; });
+  const topApps = Object.entries(appTotals).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const webTotals = {};
+  webRows.forEach(w => { webTotals[w.domain] = (webTotals[w.domain] || 0) + w.visits; });
+  const topSites = Object.entries(webTotals).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  const barList = (rows, unit, color) => {
+    const top = Math.max(1, ...rows.map(x => x[1]));
+    return rows.map(([name, v]) => `<div style="margin:7px 0"><div class="row" style="justify-content:space-between;font-size:13px;gap:6px">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70%">${esc(name)}</span><span class="muted">${unit(v)}</span></div>
+      <div class="bar"><div style="width:${Math.max(3, Math.round(100 * v / top))}%;background:${color}"></div></div></div>`).join("");
+  };
   const alertsInRange = inRange.filter(e => ALERTS.has(e.kind)).length;
   const blockedTotal = Object.values(blockedInRange).reduce((a, b) => a + b, 0);
   const screenTotal = dayRows.reduce((a, x) => a + x.total, 0);
@@ -326,9 +379,9 @@ async function showChild() {
     <button id="addchild">+ Add child</button></div>
 
   <div class="grid">
-    <div class="card"><div class="muted">Internet now</div>
+    <div class="card stat ${net.on ? "stat-on" : "stat-off"}"><span class="icon">🌐</span><div class="muted">Internet now</div>
       <div class="row" style="justify-content:space-between">
-        <div class="big" style="color:${net.on ? "var(--good)" : "var(--bad)"}">${net.on ? "On" : "Off"}</div>
+        <div class="big">${net.on ? "On" : "Off"}</div>
         <label class="switch" title="Turn internet on or off"><input type="checkbox" id="netToggle" aria-label="Internet on or off" ${net.on ? "checked" : ""}><span class="slider"></span></label>
       </div>
       <div class="muted">${esc(net.why)}</div>
@@ -337,24 +390,24 @@ async function showChild() {
       ${net.on && net.kind !== "extra" ? '<div class="muted" style="margin-top:10px">Pause for a while:</div><p class="row" style="margin-top:6px"><button data-pause="15">15 min</button><button data-pause="60">1 hour</button><button data-pause="tomorrow">Until 7 am</button></p>' : ""}
       <div class="muted" style="margin-top:6px;font-size:12px">Her devices follow within 5 minutes (tap Sync now in SafeNest for instant).</div>
     </div>
-    <div class="card"><div class="muted">Screen time today (busiest device)</div>
+    <div class="card stat stat-time"><span class="icon">⏱️</span><div class="muted">Screen time today (busiest device)</div>
       <div class="big">${maxMinutes} min</div>
       <div class="muted">${r.daily_limit_minutes != null ? `Daily limit ${r.daily_limit_minutes} min${bonusToday ? ` + ${bonusToday} extra today` : ""}` : "No daily limit"}</div>
       ${r.daily_limit_minutes != null ? `<p class="row" style="margin-top:10px"><button ${timeUp ? 'class="primary"' : ""} id="bonus30">+30 min today</button></p>
       <div class="muted" style="font-size:12px">Extra minutes count for today only.</div>` : ""}</div>
-    <div class="card"><div class="muted">Alerts today</div>
-      <div class="big" style="color:${alertsToday ? "var(--bad)" : "inherit"}">${alertsToday}</div>
+    <div class="card stat ${alertsToday ? "stat-alert" : "stat-calm"}"><span class="icon">🔔</span><div class="muted">Alerts today</div>
+      <div class="big">${alertsToday}</div>
       <div class="muted">${Object.keys(blockedToday).length} sites blocked today</div></div>
   </div>
 
-  <div class="card">
-    <div class="row"><h2 style="flex:1;margin:0">Devices</h2><button class="primary" id="pair">Add a device</button></div>
+  <div class="card band band-dev">
+    <div class="row"><h2 style="flex:1;margin:0">📱 Devices</h2><button class="primary" id="pair">Add a device</button></div>
     <div id="pairbox" class="hidden"></div>
     <div class="grid" style="margin-top:12px">
     ${devices.length ? devices.map(d => {
       const online = d.last_seen && Date.now() - new Date(d.last_seen) < 12 * 60 * 1000;
       const state = !online ? '<span class="pill warn">Offline</span>' : d.protection_on ? '<span class="pill good">Protected</span>' : '<span class="pill bad">Protection off</span>';
-      return `<div class="device"><b>${esc(d.name)}</b> ${state}
+      return `<div class="device ${d.platform}"><b>${esc(d.name)}</b> ${state}
         <div class="muted">${d.platform === "android" ? "Android phone" : "Windows laptop"} · v${esc(d.app_version || "?")}</div>
         <div class="muted">Last seen ${ago(d.last_seen)} · Screen time today ${d.minutes_today ?? "–"} min</div>
         <p><button class="danger" data-remove="${d.id}">Remove</button></p></div>`;
@@ -362,8 +415,8 @@ async function showChild() {
     </div>
   </div>
 
-  <div class="card" id="rules">
-    <h2>Rules for ${esc(child.name)}</h2>
+  <div class="card band band-rules" id="rules">
+    <h2>🛡️ Rules for ${esc(child.name)}</h2>
     <div class="grid">
       <div><b>Block these</b>
         ${CATEGORIES.map(([k, name, help]) => `<label class="check"><input type="checkbox" data-cat="${k}" ${r.blocked_categories.includes(k) ? "checked" : ""}><span>${name}<br><span class="muted">${help}</span></span></label>`).join("")}
@@ -389,25 +442,33 @@ async function showChild() {
     <p class="muted">Devices pick up changes within 5 minutes. Rules version ${r.version}.</p>
   </div>
 
-  <div class="card" id="history">
-    <div class="row"><h2 style="flex:1;margin:0">History</h2>
+  <div class="card band band-hist" id="history">
+    <div class="row"><h2 style="flex:1;margin:0">📊 History and reports</h2>
       <select id="hrange" style="width:auto">${Object.entries(HIST_RANGES).map(([k, v]) => `<option value="${k}" ${k === histRange ? "selected" : ""}>${v}</option>`).join("")}</select>
       <select id="hfilter" style="width:auto">${Object.entries(HIST_FILTERS).map(([k, v]) => `<option value="${k}" ${k === histFilter ? "selected" : ""}>${v}</option>`).join("")}</select>
     </div>
-    <p class="muted">${HIST_RANGES[histRange]}: ${screenTotal} min screen time · ${blockedTotal} blocked attempts · ${alertsInRange} alert${alertsInRange === 1 ? "" : "s"}</p>
+    <p class="muted">${HIST_RANGES[histRange]}: ${fmtMin(screenTotal)} screen time · ${blockedTotal} blocked attempts · ${alertsInRange} alert${alertsInRange === 1 ? "" : "s"}</p>
     <div class="grid">
-      <div><b>Screen time per day</b>
+      <div class="tile t-time"><div class="sub">⏱️ Screen time per day</div>
+        <div style="${dayRows.length > 8 ? "max-height:360px;overflow:auto;padding-right:6px" : ""}">
         ${dayRows.map(x => `<div style="margin:8px 0" title="${esc(x.parts || "No usage recorded")}">
-          <div class="row" style="justify-content:space-between;font-size:13px"><span>${dayLabel(x.d)}</span><span class="muted">${x.total} min</span></div>
-          <div style="height:10px;background:#f3f4f6;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(100 * x.total / barMax)}%;background:${r.daily_limit_minutes != null && x.total >= r.daily_limit_minutes ? "var(--bad)" : "var(--accent)"}"></div></div>
+          <div class="row" style="justify-content:space-between;font-size:13px"><span>${dayLabel(x.d)}</span><span class="muted">${fmtMin(x.total)}</span></div>
+          <div class="bar"><div style="width:${Math.round(100 * x.total / barMax)}%;background:${r.daily_limit_minutes != null && x.total >= r.daily_limit_minutes ? "linear-gradient(90deg,#fb7185,#e11d48)" : "linear-gradient(90deg,#818cf8,#7c3aed)"}"></div></div>
           ${x.parts ? `<div class="muted" style="font-size:12px">${esc(x.parts)}</div>` : ""}</div>`).join("")}
-        ${r.daily_limit_minutes != null ? `<p class="muted" style="font-size:12px">Red = daily limit (${r.daily_limit_minutes} min) reached. Daily history starts Dec 4, 2026.</p>` : '<p class="muted" style="font-size:12px">Daily history starts Dec 4, 2026.</p>'}
+        </div>
+        <p class="muted" style="font-size:12px">${r.daily_limit_minutes != null ? `Red = daily limit (${r.daily_limit_minutes} min) reached. ` : ""}Daily history starts Dec 4, 2026.</p>
       </div>
-      <div><b>Most blocked sites</b>
-        ${topBlocked.length ? `<ul class="events">${topBlocked.map(([d, n]) => `<li><span style="flex:1">${esc(d)}</span><span class="muted">${n}</span></li>`).join("")}</ul>` : '<p class="muted">Nothing blocked in this period.</p>'}
+      <div class="tile t-apps"><div class="sub">📱 Top apps</div>
+        ${topApps.length ? barList(topApps, fmtMin, "linear-gradient(90deg,#34d399,#059669)") : '<p class="muted">No app details yet. They appear after her phone is updated to SafeNest 0.2.0.</p>'}
+      </div>
+      <div class="tile t-web"><div class="sub">🌐 Top websites</div>
+        ${topSites.length ? barList(topSites, v => `${v} visit${v === 1 ? "" : "s"}`, "linear-gradient(90deg,#22d3ee,#0284c7)") : '<p class="muted">No websites yet. Sites opened in her browser appear after the 0.2.0 update.</p>'}
+      </div>
+      <div class="tile t-blocked"><div class="sub">⛔ Most blocked sites</div>
+        ${topBlocked.length ? barList(topBlocked, v => `${v}×`, "linear-gradient(90deg,#fb7185,#e11d48)") : '<p class="muted">Nothing blocked in this period.</p>'}
       </div>
     </div>
-    <h2 style="margin-top:18px">Activity</h2>
+    <h2 style="margin-top:18px">🕒 Activity</h2>
     ${byDay.length ? byDay.map(g => `<div style="margin-top:10px"><b style="font-size:13px">${dayLabel(g.d)}</b>
       <ul class="events">${g.items.map(e => `<li class="${ALERTS.has(e.kind) ? "alert" : ""}"><span class="t">${new Date(e.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span><span>${esc(describe(e, devices))}</span></li>`).join("")}</ul></div>`).join("")
       : '<p class="muted">Nothing recorded for this period and filter.</p>'}
