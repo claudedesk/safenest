@@ -217,6 +217,10 @@ function clockIn(tz) {
   try { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); }
   catch { return new Date().toTimeString().slice(0, 5); }
 }
+function localDay(tz) {
+  try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+  catch { return ymd(new Date()); }
+}
 function inWindow(t, start, end) { return start === end ? false : start < end ? (t >= start && t < end) : (t >= start || t < end); }
 function hm(t) { const [h, m] = t.slice(0, 5).split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 
@@ -305,11 +309,16 @@ async function showChild() {
   const alertsToday = events.filter(e => ALERTS.has(e.kind) && new Date(e.created_at) >= todayStart).length;
   const maxMinutes = Math.max(0, ...devices.map(d => d.minutes_today || 0));
   const bedNow = r.bedtime_enabled && inWindow(clockIn(r.timezone), r.bedtime_start.slice(0, 5), r.bedtime_end.slice(0, 5));
-  const timeUp = r.daily_limit_minutes != null && maxMinutes >= r.daily_limit_minutes;
-  const net = paused ? { on: false, kind: "paused", why: new Date(r.paused_until).getFullYear() >= 2099 ? "Turned off by you, until you turn it back on"
+  const bonusToday = r.bonus_day === localDay(r.timezone) ? (r.bonus_minutes || 0) : 0;
+  const effLimit = r.daily_limit_minutes == null ? null : r.daily_limit_minutes + bonusToday;
+  const allowUntil = r.allow_until && new Date(r.allow_until) > new Date() ? new Date(r.allow_until) : null;
+  const timeUp = effLimit != null && maxMinutes >= effLimit;
+  const clock = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const net = allowUntil ? { on: true, kind: "extra", why: `Extra time until ${clock(allowUntil)}` }
+    : paused ? { on: false, kind: "paused", why: new Date(r.paused_until).getFullYear() >= 2099 ? "Turned off by you, until you turn it back on"
                         : "Paused until " + new Date(r.paused_until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) }
     : bedNow ? { on: false, kind: "bedtime", why: `Bedtime until ${hm(r.bedtime_end)}` }
-    : timeUp ? { on: false, kind: "timeup", why: `Daily limit of ${r.daily_limit_minutes} min used up` }
+    : timeUp ? { on: false, kind: "timeup", why: `Daily limit of ${effLimit} min used up` }
     : { on: true, kind: "on", why: r.bedtime_enabled ? `Bedtime starts ${hm(r.bedtime_start)}` : "No bedtime set" };
 
   render(`
@@ -323,12 +332,16 @@ async function showChild() {
         <label class="switch" title="Turn internet on or off"><input type="checkbox" id="netToggle" aria-label="Internet on or off" ${net.on ? "checked" : ""}><span class="slider"></span></label>
       </div>
       <div class="muted">${esc(net.why)}</div>
-      ${net.on ? '<div class="muted" style="margin-top:10px">Pause for a while:</div><p class="row" style="margin-top:6px"><button data-pause="15">15 min</button><button data-pause="60">1 hour</button><button data-pause="tomorrow">Until 7 am</button></p>' : ""}
+      ${!net.on ? '<p class="row" style="margin-top:10px"><button class="primary" id="allow30">+30 min internet</button></p>' : ""}
+      ${net.kind === "extra" ? '<p class="row" style="margin-top:10px"><button id="allow30">+30 more min</button><button id="endExtra">End extra time now</button></p>' : ""}
+      ${net.on && net.kind !== "extra" ? '<div class="muted" style="margin-top:10px">Pause for a while:</div><p class="row" style="margin-top:6px"><button data-pause="15">15 min</button><button data-pause="60">1 hour</button><button data-pause="tomorrow">Until 7 am</button></p>' : ""}
       <div class="muted" style="margin-top:6px;font-size:12px">Her devices follow within 5 minutes (tap Sync now in SafeNest for instant).</div>
     </div>
     <div class="card"><div class="muted">Screen time today (busiest device)</div>
       <div class="big">${maxMinutes} min</div>
-      <div class="muted">${r.daily_limit_minutes != null ? `Daily limit ${r.daily_limit_minutes} min` : "No daily limit"}</div></div>
+      <div class="muted">${r.daily_limit_minutes != null ? `Daily limit ${r.daily_limit_minutes} min${bonusToday ? ` + ${bonusToday} extra today` : ""}` : "No daily limit"}</div>
+      ${r.daily_limit_minutes != null ? `<p class="row" style="margin-top:10px"><button ${timeUp ? 'class="primary"' : ""} id="bonus30">+30 min today</button></p>
+      <div class="muted" style="font-size:12px">Extra minutes count for today only.</div>` : ""}</div>
     <div class="card"><div class="muted">Alerts today</div>
       <div class="big" style="color:${alertsToday ? "var(--bad)" : "inherit"}">${alertsToday}</div>
       <div class="muted">${Object.keys(blockedToday).length} sites blocked today</div></div>
@@ -408,13 +421,25 @@ async function showChild() {
     let until;
     if (b.dataset.pause === "tomorrow") { until = new Date(); if (until.getHours() >= 7) until.setDate(until.getDate() + 1); until.setHours(7, 0, 0, 0); }
     else until = new Date(Date.now() + parseInt(b.dataset.pause) * 60000);
-    await sb.from("rules").update({ paused_until: until.toISOString() }).eq("child_id", current);
+    await sb.from("rules").update({ paused_until: until.toISOString(), allow_until: null }).eq("child_id", current);
     showChild();
   });
+  if ($("#allow30")) $("#allow30").onclick = async () => {
+    const from = allowUntil && allowUntil > new Date() ? allowUntil : new Date();
+    const { error } = await sb.from("rules").update({ allow_until: new Date(from.getTime() + 30 * 60000).toISOString() }).eq("child_id", current);
+    if (error) alert("Could not save: " + error.message);
+    showChild();
+  };
+  if ($("#endExtra")) $("#endExtra").onclick = async () => { await sb.from("rules").update({ allow_until: null }).eq("child_id", current); showChild(); };
+  if ($("#bonus30")) $("#bonus30").onclick = async () => {
+    const { error } = await sb.from("rules").update({ bonus_minutes: bonusToday + 30, bonus_day: localDay(r.timezone) }).eq("child_id", current);
+    if (error) alert("Could not save: " + error.message);
+    showChild();
+  };
   $("#netToggle").onchange = async e => {
     const turnOn = e.target.checked;
     const save = async upd => { const { error } = await sb.from("rules").update(upd).eq("child_id", current); if (error) alert("Could not save: " + error.message); showChild(); };
-    if (!turnOn) return save({ paused_until: FOREVER });
+    if (!turnOn) return save({ paused_until: FOREVER, allow_until: null });
     if (net.kind === "paused") {
       // Clearing the pause; bedtime or the time limit may still keep it off.
       if (bedNow && confirm(`It's also bedtime (${hm(r.bedtime_start)}–${hm(r.bedtime_end)}). Turn bedtime off too, so the internet comes back now?\n\nRemember to switch bedtime back on under Rules.`))
@@ -427,8 +452,8 @@ async function showChild() {
       return showChild();
     }
     if (net.kind === "timeup") {
-      if (confirm(`Her daily limit of ${r.daily_limit_minutes} min is used up. Give 30 more minutes?\n\nThis raises the daily limit to ${r.daily_limit_minutes + 30} min; change it back under Rules.`))
-        return save({ daily_limit_minutes: r.daily_limit_minutes + 30 });
+      if (confirm(`Her daily limit (${effLimit} min) is used up. Give her 30 more minutes today?`))
+        return save({ bonus_minutes: bonusToday + 30, bonus_day: localDay(r.timezone) });
       return showChild();
     }
     showChild();
