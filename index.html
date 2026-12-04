@@ -84,6 +84,14 @@ function settings() {
   try { return JSON.parse(localStorage.getItem("safenest.server") || "null"); } catch { return null; }
 }
 
+/* Pressing Enter in any of these boxes clicks the given button. */
+function enterSubmits(inputIds, buttonId) {
+  for (const id of inputIds) {
+    const el = $(id);
+    if (el) el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $(buttonId).click(); } });
+  }
+}
+
 function render(html) { app.innerHTML = html; }
 function msg(text, err = false) { return `<div class="msg ${err ? "err" : ""}">${esc(text)}</div>`; }
 
@@ -97,6 +105,7 @@ function showServerSetup(error) {
     <label>Anon or publishable key</label><input type="text" id="k" placeholder="eyJ... or sb_publishable_...">
     <p><button class="primary" id="save">Continue</button></p>
   </div>`);
+  enterSubmits(["#u", "#k"], "#save");
   $("#save").onclick = () => {
     const url = $("#u").value.trim().replace(/\/+$/, ""), key = $("#k").value.trim();
     if (!/^https:\/\/.+/.test(url) || !key) return showServerSetup("Both values are needed.");
@@ -118,6 +127,8 @@ function showSignIn(note, isErr) {
     <p class="muted"><a href="#" id="server">Change server</a></p>
   </div>`);
   const creds = () => ({ email: $("#email").value.trim(), password: $("#pw").value });
+  enterSubmits(["#email", "#pw"], "#in");
+  $("#email").focus();
   $("#in").onclick = async () => {
     const { error } = await sb.auth.signInWithPassword(creds());
     if (error) showSignIn(error.message, true);
@@ -153,6 +164,8 @@ function showAddChild(first) {
     <label>Birth year (optional)</label><input type="number" id="by" min="2005" max="2030">
     <p class="row"><button class="primary" id="add">Add</button>${first ? "" : '<button id="cancel">Cancel</button>'}</p>
   </div>`);
+  enterSubmits(["#name", "#by"], "#add");
+  $("#name").focus();
   $("#add").onclick = async () => {
     const name = $("#name").value.trim(); if (!name) return;
     const by = parseInt($("#by").value) || null;
